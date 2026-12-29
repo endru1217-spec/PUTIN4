@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ночной Лес 3D</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;user-select:none}
+body{overflow:hidden;background:#020408;font-family:system-ui,sans-serif;color:#fff}
+#hud{position:fixed;inset:0;pointer-events:none;z-index:10;display:flex;flex-direction:column;justify-content:space-between;padding:16px}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.box{background:rgba(8,14,24,.78);border:1px solid rgba(255,255,255,.15);border-radius:12px;padding:10px 14px;backdrop-filter:blur(6px)}
+#timer{font-size:22px;font-weight:800;color:#60a5fa}
+#status{font-size:13px;color:#cbd5e1;margin-top:4px}
+#shout{position:fixed;bottom:140px;left:50%;transform:translateX(-50%);background:rgba(220,38,38,.92);border:2px solid #fca5a5;padding:10px 22px;border-radius:99px;font-weight:800;font-size:18px;display:none;z-index:20;text-align:center}
+#prompt{position:fixed;top:56%;left:50%;transform:translateX(-50%);background:rgba(15,23,42,.9);border:1px solid #38bdf8;padding:8px 18px;border-radius:10px;font-size:15px;font-weight:700;display:none;z-index:15}
+.ov{position:fixed;inset:0;background:rgba(2,6,14,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;z-index:30;text-align:center;padding:20px}
+.btn{pointer-events:auto;background:linear-gradient(135deg,#2563eb,#1d4ed8);color:#fff;border:none;border-radius:12px;padding:12px 24px;font-size:16px;font-weight:700;cursor:pointer;transition:.15s}
+.btn:hover{transform:scale(1.04);filter:brightness(1.1)}
+.btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
+.btn-red{background:linear-gradient(135deg,#dc2626,#991b1b)}
+.btn-gold{background:linear-gradient(135deg,#d97706,#b45309)}
+#duelUI{display:none;pointer-events:auto;position:fixed;inset:0;z-index:18;flex-direction:column;justify-content:space-between;padding:18px}
+.hp-row{display:flex;justify-content:space-between;gap:16px}
+.hp-card{width:260px;background:rgba(10,15,28,.85);border:1px solid rgba(255,255,255,.2);border-radius:12px;padding:10px 14px}
+.bar{height:12px;background:#1e293b;border-radius:6px;overflow:hidden;margin-top:6px}
+.fill{height:100%;background:#22c55e;transition:width .25s}
+.skills{display:flex;flex-direction:column;gap:8px;align-self:flex-end;margin-bottom:8px}
+</style>
+</head>
+<body>
+<div id="hud">
+  <div class="top">
+    <div class="box"><div id="timer">00.0 с</div><div id="status">Убегай по лесу! Залезть на ветку: [E]</div></div>
+    <div class="box" id="questBox" style="display:none">Собрано купюр: <b id="bills">0</b> / 20</div>
+  </div>
+</div>
+<div id="prompt">Нажми [E] чтобы залезть на ветку</div>
+<div id="shout"></div>
+
+<div id="startOv" class="ov">
+  <h1 style="font-size:32px">НОЧНОЙ ЛЕС 3D</h1>
+  <p style="max-width:460px;color:#94a3b8">WASD — ходьба, Shift — бег, Мышь — обзор (фонарик в руке), E — залезть на сосновую ветку. Продержись 30 секунд!</p>
+  <button class="btn" id="startBtn">ВОЙТИ В ЛЕС</button>
+</div>
+
+<div id="chalOv" class="ov" style="display:none">
+  <h2 id="chalTitle" style="font-size:28px">ТЕБЯ ВЫЗВАЛИ НА ДУЭЛЬ!</h2>
+  <p style="color:#cbd5e1">Выбора нет — пора сразиться!</p>
+  <div style="display:flex;gap:16px">
+    <button class="btn btn-red" id="acc1">ПРИНЯТЬ</button>
+    <button class="btn btn-red" id="acc2">ПРИНЯТЬ</button>
+  </div>
+</div>
+
+<div id="duelUI">
+  <div class="hp-row">
+    <div class="hp-card"><b id="pName">ИГРОК</b><div class="bar"><div class="fill" id="pHpBar" style="width:100%"></div></div><small id="pHpTxt">100 / 100</small></div>
+    <div class="hp-card"><b id="bName">БОСС ЗАСТОЯ</b><div class="bar"><div class="fill" id="bHpBar" style="width:100%;background:#ef4444"></div></div><small id="bHpTxt">150 / 150</small></div>
+  </div>
+  <div class="skills" id="skillBtns"></div>
+</div>
+
+<div id="endOv" class="ov" style="display:none">
+  <h1 id="endTitle" style="font-size:34px">ПОРАЖЕНИЕ</h1>
+  <p id="endSub" style="color:#cbd5e1"></p>
+  <button class="btn" onclick="location.reload()">ИГРАТЬ СНОВА</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script>
+const SOUNDS={};
+['near','zastoy','death','ally','boss_zastoy'].forEach(k=>{
+  const a=new Audio(k+'.mp3');a.preload='auto';
+  if(k==='near')a.loop=true;
+  SOUNDS[k]=a;
+});
+function playSnd(k,vol=1){
+  const a=SOUNDS[k];if(!a)return;
+  try{a.volume=vol;if(k!=='near')a.currentTime=0;a.play().catch(()=>{});}catch(e){}
+}
+function stopSnd(k){const a=SOUNDS[k];if(a){a.pause();a.currentTime=0;}}
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x02040a);
+scene.fog=new THREE.FogExp2(0x02040a,0.032);
+
+const camera=new THREE.PerspectiveCamera(72,innerWidth/innerHeight,0.1,160);
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled=true;
+document.body.appendChild(renderer.domElement);
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+
+const amb=new THREE.AmbientLight(0x0f172a,0.45);
+scene.add(amb);
+
+// Мощный 3D-фонарик в руке игрока
+const handGroup=new THREE.Group();
+const bodyMesh=new THREE.Mesh(new THREE.CylinderGeometry(0.035,0.03,0.22,12),new THREE.MeshStandardMaterial({color:0x1e293b,metalness:0.7,roughness:0.3}));
+bodyMesh.rotation.x=Math.PI/2;
+const headMesh=new THREE.Mesh(new THREE.CylinderGeometry(0.052,0.036,0.07,12),new THREE.MeshStandardMaterial({color:0x334155,metalness:0.8}));
+headMesh.rotation.x=Math.PI/2;headMesh.position.z=-0.13;
+const lensMesh=new THREE.Mesh(new THREE.CircleGeometry(0.048,12),new THREE.MeshBasicMaterial({color:0xfef08a}));
+lensMesh.rotation.y=Math.PI;lensMesh.position.z=-0.166;
+handGroup.add(bodyMesh,headMesh,lensMesh);
+handGroup.position.set(0.28,-0.24,-0.45);
+camera.add(handGroup);
+
+const flashLight=new THREE.SpotLight(0xfffbeb,5.5,75,Math.PI/4.2,0.35,1.1);
+flashLight.position.set(0.28,-0.22,-0.5);
+flashLight.castShadow=true;
+const flashTarget=new THREE.Object3D();
+flashTarget.position.set(0.28,-0.22,-15);
+camera.add(flashLight,flashTarget);
+flashLight.target=flashTarget;
+const bounceLight=new THREE.PointLight(0xfef3c7,1.4,14);
+bounceLight.position.set(0.28,-0.2,-0.7);
+camera.add(bounceLight);
+scene.add(camera);
+
+// Земля
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(360,360),new THREE.MeshStandardMaterial({color:0x0b1610,roughness:0.95}));
+ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;
+scene.add(ground);
+
+// Генератор 3D-персонажей + загрузка пользовательских .glb моделей
+const loader=typeof THREE.GLTFLoader!=='undefined'?new THREE.GLTFLoader():null;
+function makeHumanoid(suitColor,hairColor){
+  const g=new THREE.Group();
+  const matSuit=new THREE.MeshStandardMaterial({color:suitColor,roughness:0.7});
+  const matSkin=new THREE.MeshStandardMaterial({color:0xf1c27d,roughness:0.6});
+  const torso=new THREE.Mesh(new THREE.BoxGeometry(0.75,1.05,0.42),matSuit);torso.position.y=1.25;torso.castShadow=true;
+  const head=new THREE.Mesh(new THREE.SphereGeometry(0.28,16,14),matSkin);head.position.y=2.08;head.castShadow=true;
+  const hair=new THREE.Mesh(new THREE.SphereGeometry(0.29,14,10,0,Math.PI*2,0,Math.PI*0.45),new THREE.MeshStandardMaterial({color:hairColor}));hair.position.y=2.12;
+  const legL=new THREE.Mesh(new THREE.BoxGeometry(0.26,0.75,0.28),matSuit);legL.position.set(-0.2,0.38,0);
+  const legR=legL.clone();legR.position.x=0.2;
+  const armL=new THREE.Mesh(new THREE.BoxGeometry(0.2,0.85,0.22),matSuit);armL.position.set(-0.52,1.25,0);
+  const armR=armL.clone();armR.position.x=0.52;
+  g.add(torso,head,hair,legL,legR,armL,armR);
+  return g;
+}
+function loadCustomOrFallback(file,fallbackFn,scale=1){
+  const wrap=new THREE.Group();
+  const fb=fallbackFn();wrap.add(fb);
+  if(loader){
+    loader.load(file,gltf=>{
+      wrap.remove(fb);
+      const m=gltf.scene;m.scale.setScalar(scale);wrap.add(m);
+    },undefined,()=>{});
+  }
+  return wrap;
+}
+function makeLimo(){
+  const g=new THREE.Group();
+  const black=new THREE.MeshStandardMaterial({color:0x09090b,metalness:0.85,roughness:0.2});
+  const glass=new THREE.MeshStandardMaterial({color:0x1e293b,metalness:0.9,roughness:0.1});
+  const body=new THREE.Mesh(new THREE.BoxGeometry(2.2,0.85,6.8),black);body.position.y=0.75;
+  const cabin=new THREE.Mesh(new THREE.BoxGeometry(2.05,0.65,4.4),glass);cabin.position.set(0,1.45,-0.2);
+  const roof=new THREE.Mesh(new THREE.BoxGeometry(2.08,0.12,4.45),black);roof.position.set(0,1.8,-0.2);
+  g.add(body,cabin,roof);
+  const wGeo=new THREE.CylinderGeometry(0.42,0.42,0.28,16);wGeo.rotateZ(Math.PI/2);
+  const wMat=new THREE.MeshStandardMaterial({color:0x18181b});
+  [[-1.1,2.2],[1.1,2.2],[-1.1,-2.2],[1.1,-2.2]].forEach(([x,z])=>{
+    const w=new THREE.Mesh(wGeo,wMat);w.position.set(x,0.42,z);g.add(w);
+  });
+  const hl=new THREE.Mesh(new THREE.BoxGeometry(0.4,0.18,0.1),new THREE.MeshBasicMaterial({color:0xfef08a}));
+  hl.position.set(-0.7,0.75,3.41);const hr=hl.clone();hr.position.x=0.7;
+  g.add(hl,hr);
+  return g;
+}
+
+// Сосны и ветки для укрытия (без закрывающих обзор платформ)
+const branches=[];
+const trunkMat=new THREE.MeshStandardMaterial({color:0x2b1d12,roughness:0.9});
+const leafMat=new THREE.MeshStandardMaterial({color:0x0b2916,roughness:0.85});
+const branchMat=new THREE.MeshStandardMaterial({color:0x4a321f,roughness:0.85});
+for(let i=0;i<95;i++){
+  const x=(Math.random()-0.5)*160,z=(Math.random()-0.5)*160;
+  if(Math.hypot(x,z)<10)continue;
+  const tree=new THREE.Group();
+  const trunk=new THREE.Mesh(new THREE.CylinderGeometry(0.32,0.52,12,8),trunkMat);trunk.position.y=6;
+  tree.add(trunk);
+  for(let c=0;c<4;c++){
+    const cone=new THREE.Mesh(new THREE.ConeGeometry(2.8-c*0.45,3.8,8),leafMat);
+    cone.position.y=5+c*2.1;tree.add(cone);
+  }
+  if(i%4===0){
+    const bMesh=new THREE.Mesh(new THREE.CylinderGeometry(0.11,0.18,2.2,6),branchMat);
+    bMesh.rotation.z=Math.PI/2.3;bMesh.position.set(1.0,4.2,0);
+    tree.add(bMesh);
+    branches.push({x:x+1.1,y:4.8,z:z});
+  }
+  tree.position.set(x,0,z);scene.add(tree);
+}
+
+const boss=loadCustomOrFallback('boss.glb',()=>makeHumanoid(0x111827,0xd4a373),1);
+boss.position.set(0,0,-32);scene.add(boss);
+
+// Текстовые плашки и падающие ценники
+function makeLabelSprite(text,bg='#dc2626',fg='#fff'){
+  const cv=document.createElement('canvas');cv.width=512;cv.height=160;
+  const ctx=cv.getContext('2d');
+  ctx.fillStyle=bg;ctx.fillRect(0,0,512,160);
+  ctx.strokeStyle='#facc15';ctx.lineWidth=10;ctx.strokeRect(6,6,500,148);
+  ctx.fillStyle=fg;ctx.font='bold 42px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(text,256,80);
+  const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv)}));
+  sp.scale.set(3.2,1.0,1);return sp;
+}
+const priceTags=[];
+function spawnPriceTag(px,pz){
+  const prices=['КУРИЦА 9825 ₽ АКЦИЯ','ХЛЕБ 4500 ₽','МОЛОКО 7200 ₽','СЫР 19900 ₽'];
+  const sp=makeLabelSprite(prices[Math.floor(Math.random()*prices.length)],'#facc15','#111');
+  sp.position.set(px+(Math.random()-0.5)*7,22+Math.random()*8,pz+(Math.random()-0.5)*7);
+  scene.add(sp);priceTags.push(sp);
+}
+</script>
+<script>
+const keys={};
+addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyE')tryBranch();});
+addEventListener('keyup',e=>{keys[e.code]=false;});
+addEventListener('blur',()=>{for(let k in keys)keys[k]=false;});
+
+let yaw=0,pitch=0,locked=false,dragging=false,lx=0,ly=0;
+renderer.domElement.addEventListener('click',()=>{if(state==='forest'||state==='coins')renderer.domElement.requestPointerLock?.();});
+document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===renderer.domElement;});
+addEventListener('mousedown',e=>{dragging=true;lx=e.clientX;ly=e.clientY;});
+addEventListener('mouseup',()=>dragging=false);
+addEventListener('mousemove',e=>{
+  if(state==='duel1'||state==='duel2'||state==='challenge'||state==='end')return;
+  if(locked){yaw-=e.movementX*0.0022;pitch-=e.movementY*0.0022;}
+  else if(dragging){yaw-=(e.clientX-lx)*0.004;pitch-=(e.clientY-ly)*0.004;lx=e.clientX;ly=e.clientY;}
+  pitch=Math.max(-1.2,Math.min(1.2,pitch));
+});
+
+let state='menu',surviveTime=0,onBranch=null,branchTimer=0,zastoyRain=false,rainTimer=0;
+let playerPos=new THREE.Vector3(0,1.7,6),bossWander=new THREE.Vector3(15,0,-25);
+const shoutEl=document.getElementById('shout'),promptEl=document.getElementById('prompt');
+function showShout(txt,ms=2600){shoutEl.textContent=txt;shoutEl.style.display='block';clearTimeout(shoutEl._t);shoutEl._t=setTimeout(()=>shoutEl.style.display='none',ms);}
+
+document.getElementById('startBtn').onclick=()=>{
+  document.getElementById('startOv').style.display='none';
+  state='forest';renderer.domElement.requestPointerLock?.();
+};
+
+function tryBranch(){
+  if(state!=='forest')return;
+  if(onBranch){onBranch=null;playerPos.y=1.7;zastoyRain=false;return;}
+  for(const b of branches){
+    if(Math.hypot(playerPos.x-b.x,playerPos.z-b.z)<3.5){
+      onBranch=b;branchTimer=10;
+      bossWander.set((Math.random()-0.5)*90,0,(Math.random()-0.5)*90);
+      if(Math.random()<0.20){
+        zastoyRain=true;playSnd('zastoy');
+        showShout('НАМ СКУЧНО! ЗАСТОЙ! ХОЧЕТСЯ ДВИЖУХИ!',3500);
+      }
+      break;
+    }
+  }
+}
+
+function gameOver(win,msg){
+  state='end';stopSnd('near');document.exitPointerLock?.();
+  document.getElementById('duelUI').style.display='none';
+  document.getElementById('endTitle').textContent=win?'ПОБЕДА!':'ПОРАЖЕНИЕ';
+  document.getElementById('endTitle').style.color=win?'#4ade80':'#f87171';
+  document.getElementById('endSub').textContent=msg;
+  document.getElementById('endOv').style.display='flex';
+  if(!win)playSnd('death');
+}
+
+const spot1=new THREE.SpotLight(0xffffff,4.5,60,Math.PI/5,0.4);
+const spot2=new THREE.SpotLight(0x93c5fd,4.0,60,Math.PI/5,0.4);
+scene.add(spot1,spot2,spot1.target,spot2.target);
+spot1.visible=spot2.visible=false;
+
+let pHp=100,pMax=100,bHp=150,bMax=150,turnLock=false,playerAttacks=0,guardIdx=0;
+const duelObjs=[];
+function clearDuelObjs(){while(duelObjs.length){scene.remove(duelObjs.pop());}}
+
+function startDuel1(){
+  state='duel1';stopSnd('near');document.exitPointerLock?.();
+  document.getElementById('chalOv').style.display='none';
+  document.getElementById('duelUI').style.display='flex';
+  pHp=100;pMax=100;bHp=150;bMax=150;turnLock=false;
+  playerPos.set(0,1.7,12);yaw=0;pitch=-0.05;
+  boss.position.set(0,0,0);boss.rotation.y=0;
+  spot1.visible=spot2.visible=true;
+  spot1.position.set(-6,12,6);spot1.target.position.set(0,1,0);
+  spot2.position.set(6,12,6);spot2.target.position.set(0,1,10);
+  document.getElementById('pName').textContent='ИГРОК';
+  document.getElementById('bName').textContent='БОСС ЗАСТОЯ';
+  renderDuel1Skills();updateHpBars();
+}
+document.getElementById('acc1').onclick=document.getElementById('acc2').onclick=startDuel1;
+
+function updateHpBars(){
+  document.getElementById('pHpBar').style.width=Math.max(0,pHp/pMax*100)+'%';
+  document.getElementById('pHpTxt').textContent=Math.max(0,pHp)+' / '+pMax;
+  document.getElementById('bHpBar').style.width=Math.max(0,bHp/bMax*100)+'%';
+  document.getElementById('bHpTxt').textContent=Math.max(0,bHp)+' / '+bMax;
+}
+
+function renderDuel1Skills(){
+  const box=document.getElementById('skillBtns');box.innerHTML='';
+  const list=[
+    {t:'1. Хил (+35 HP)',cls:'btn',fn:()=>doPlayerSkill('heal')},
+    {t:'2. Толпа с плакатами (35 ур.)',cls:'btn btn-gold',fn:()=>doPlayerSkill('crowd')},
+    {t:'3. Союзник + БАН (55 ур.)',cls:'btn btn-red',fn:()=>doPlayerSkill('ally')}
+  ];
+  list.forEach(s=>{
+    const b=document.createElement('button');b.className=s.cls;b.textContent=s.t;b.disabled=turnLock;
+    b.onclick=s.fn;box.appendChild(b);
+  });
+}
+
+const animList=[];
+function addAnim(fn){animList.push(fn);}
+
+function doPlayerSkill(type){
+  if(turnLock)return;turnLock=true;renderDuel1Skills();
+  if(type==='heal'){
+    pHp=Math.min(pMax,pHp+35);updateHpBars();showShout('ТЫ ВОССТАНОВИЛ +35 HP!',1400);
+    setTimeout(bossTurn1,1100);
+  }else if(type==='crowd'){
+    showShout('ТОЛПА ВЫБЕГАЕТ ИЗ-ЗА СПИНЫ!',1800);
+    const crowd=[];
+    for(let i=0;i<7;i++){
+      const m=makeHumanoid(0x2563eb,0x1f2937);
+      const sign=makeLabelSprite('ПРОТЕСТ!','#fff','#dc2626');sign.position.y=2.8;sign.scale.set(1.8,0.6,1);m.add(sign);
+      m.position.set((i-3)*1.3,0,15+Math.random()*2);scene.add(m);duelObjs.push(m);crowd.push(m);
+    }
+    let t=0;
+    addAnim(dt=>{
+      t+=dt;crowd.forEach(m=>{m.position.z-=dt*14;m.position.y=Math.abs(Math.sin(t*18))*0.25;});
+      if(t>=1.05){
+        crowd.forEach(m=>scene.remove(m));bHp-=35;updateHpBars();
+        if(bHp<=0)winDuel1();else setTimeout(bossTurn1,700);
+        return true;
+      }
+      return false;
+    });
+  }else if(type==='ally'){
+    playSnd('ally');showShout('ПРИЗЫВ СОЮЗНИКА + БАН!',2000);
+    const ally=loadCustomOrFallback('ally.glb',()=>makeHumanoid(0x0284c7,0x78350f),1);
+    ally.position.set(2.2,-2.6,1.5);scene.add(ally);duelObjs.push(ally);
+    const ban=makeLabelSprite('БАН!','#dc2626','#fff');ban.scale.set(4.5,1.8,1);ban.position.set(0,14,0);scene.add(ban);duelObjs.push(ban);
+    let t=0;
+    addAnim(dt=>{
+      t+=dt;
+      if(ally.position.y<0)ally.position.y=Math.min(0,ally.position.y+dt*4.5);
+      if(ban.position.y>2.6)ban.position.y=Math.max(2.6,ban.position.y-dt*18);
+      if(t>=1.4){
+        scene.remove(ally);scene.remove(ban);bHp-=55;updateHpBars();
+        if(bHp<=0)winDuel1();else setTimeout(bossTurn1,700);
+        return true;
+      }
+      return false;
+    });
+  }
+}
+
+function bossTurn1(){
+  if(bHp<=0)return;
+  const r=Math.random();
+  if(r<0.35){
+    showShout('АТАКА БОССА: КУРИЦА 9825 ₽ АКЦИЯ!',2000);
+    const tag=makeLabelSprite('КУРИЦА 9825 ₽ АКЦИЯ','#facc15','#111');
+    tag.scale.set(4.6,1.6,1);tag.position.set(0,13,11);scene.add(tag);duelObjs.push(tag);
+    let t=0;
+    addAnim(dt=>{
+      t+=dt;tag.position.y-=dt*14;
+      if(t>=0.85){scene.remove(tag);pHp-=24;finishBossTurn1();return true;}
+      return false;
+    });
+  }else if(r<0.7){
+    showShout('АТАКА БОССА: ПРЫЖОК ЧИНОВНИКОВ!',2200);
+    const offs=[0,1,2].map(i=>{
+      const o=loadCustomOrFallback('official.glb',()=>makeHumanoid(0x374151,0x9ca3af),1);
+      o.scale.set(1.45,1.0,1.45);o.position.set((i-1)*1.8,0,1);scene.add(o);duelObjs.push(o);return o;
+    });
+    let t=0;
+    addAnim(dt=>{
+      t+=dt;
+      offs.forEach((o,i)=>{
+        const lt=Math.max(0,t-i*0.35);
+        if(lt>0&&lt<0.7){o.position.z=1+(lt/0.7)*10;o.position.y=Math.sin((lt/0.7)*Math.PI)*3.2;}
+      });
+      if(t>=1.5){offs.forEach(o=>scene.remove(o));pHp-=28;finishBossTurn1();return true;}
+      return false;
+    });
+  }else{
+    playSnd('boss_zastoy');
+    showShout('МЕЖПРОСТРАНСТВЕННЫЙ ЗАСТОЙ! ВРЕМЯ ОСТАНОВЛЕНО!',2800);
+    scene.fog.color.setHex(0x1e1b4b);
+    const banners=['ЕВРОПА','ЗАСТОЙ','САНКЦИИ'].map((w,i)=>{
+      const s=makeLabelSprite(w,'#312e81','#fde047');s.position.set((i-1)*3.4,3.5,4);scene.add(s);return s;
+    });
+    setTimeout(()=>{
+      banners.forEach(s=>scene.remove(s));scene.fog.color.setHex(0x02040a);
+      pHp-=32;finishBossTurn1();
+    },2500);
+  }
+}
+function finishBossTurn1(){
+  updateHpBars();
+  if(pHp<=0){gameOver(false,'Ты стал нищим без денег! Поражение.');return;}
+  turnLock=false;renderDuel1Skills();
+}
+
+function winDuel1(){
+  showShout('БОСС ПОВЕРЖЕН! ЗА НИМ ПРИЕХАЛ ЧЁРНЫЙ ЛИМУЗИН!',2800);
+  const limo=loadCustomOrFallback('limo.glb',makeLimo,1);
+  limo.position.set(-16,0,-1);limo.rotation.y=Math.PI/2;scene.add(limo);
+  let t=0;
+  addAnim(dt=>{
+    t+=dt;
+    if(t<1.2){limo.position.x+=dt*12;}
+    else if(t<2.0){boss.visible=false;}
+    else if(t<3.4){limo.position.x+=dt*16;}
+    else{scene.remove(limo);startCoinsChapter();return true;}
+    return false;
+  });
+}
+
+const coins=[];let collected=0,palaceObj=null,guards=[];
+function startCoinsChapter(){
+  state='coins';clearDuelObjs();spot1.visible=spot2.visible=false;
+  document.getElementById('duelUI').style.display='none';
+  document.getElementById('questBox').style.display='block';
+  document.getElementById('status').textContent='Иди по следу из 20 пятирублёвых купюр к дворцу!';
+  const billMat=new THREE.MeshBasicMaterial({color:0x22c55e,side:THREE.DoubleSide});
+  const billGeo=new THREE.PlaneGeometry(0.9,0.45);
+  for(let i=1;i<=20;i++){
+    const m=new THREE.Mesh(billGeo,billMat);
+    m.position.set(Math.sin(i*0.45)*5,1.0,10-i*4.2);
+    scene.add(m);coins.push(m);
+  }
+  const endZ=10-21*4.2;
+  const tex=new THREE.TextureLoader().load('palace.png');
+  const pMat=new THREE.SpriteMaterial({map:tex,color:0xffffff});
+  palaceObj=new THREE.Sprite(pMat);
+  palaceObj.scale.set(22,13,1);palaceObj.position.set(0,6.5,endZ-6);
+  scene.add(palaceObj);
+  guards=[-3.2,0,3.2].map((gx,idx)=>{
+    const g=makeHumanoid(0x581c87,0xe5e7eb);
+    const scarf=new THREE.Mesh(new THREE.ConeGeometry(0.36,0.45,8),new THREE.MeshStandardMaterial({color:0xbe123c}));
+    scarf.position.y=2.25;g.add(scarf);
+    g.position.set(gx,0,endZ+2);g.userData={idx,hp:90,alive:true};
+    scene.add(g);return g;
+  });
+}
+
+let guardSpeakTimer=0;
+const guardPhrases=['ПУТИН, ПУТИН, ПУТИН!','СТРАНА ПРОЦВЕТАЕТ!','ДОЛОЙ ЕВРОПУ!'];
+
+function startDuel2(){
+  state='duel2';document.exitPointerLock?.();
+  document.getElementById('questBox').style.display='none';
+  document.getElementById('duelUI').style.display='flex';
+  spot1.visible=spot2.visible=true;
+  const endZ=10-21*4.2;
+  playerPos.set(0,1.7,endZ+12);yaw=0;pitch=-0.05;
+  spot1.position.set(-6,12,endZ+4);spot1.target.position.set(0,1,endZ+2);
+  spot2.position.set(6,12,endZ+4);spot2.target.position.set(0,1,endZ+10);
+  pHp=120;pMax=120;playerAttacks=0;guardIdx=0;turnLock=false;
+  selectNextGuard();
+}
+
+function selectNextGuard(){
+  while(guardIdx<3&&!guards[guardIdx].userData.alive)guardIdx++;
+  if(guardIdx>=3){gameOver(true,'Все 3 бабки-охранницы побеждены! Дворец открыт!');return;}
+  bHp=90;bMax=90;
+  document.getElementById('pName').textContent='ИГРОК';
+  document.getElementById('bName').textContent='ОХРАННИЦА #'+(guardIdx+1)+' / 3';
+  updateHpBars();renderDuel2Skills();
+}
+
+function renderDuel2Skills(){
+  const box=document.getElementById('skillBtns');box.innerHTML='';
+  const ultaReady=playerAttacks>=3;
+  const list=[
+    {t:'1. Хил (+40 HP)',cls:'btn',fn:()=>doDuel2Skill('heal')},
+    {t:'2. Толпа с плакатами (45 ур.)',cls:'btn btn-gold',fn:()=>doDuel2Skill('crowd')},
+    {t:'3. Союзник + БАН (60 ур.)',cls:'btn btn-red',fn:()=>doDuel2Skill('ally')},
+    {t:ultaReady?'4. УЛЬТА: ГИГАЧАД ДЕД МОРОЗ И ОЛЕНИ!':'4. Ульта Дед Мороз ('+playerAttacks+'/3 атак)',cls:'btn btn-gold',dis:!ultaReady,fn:()=>doDuel2Skill('santa')}
+  ];
+  list.forEach(s=>{
+    const b=document.createElement('button');b.className=s.cls;b.textContent=s.t;b.disabled=turnLock||!!s.dis;
+    b.onclick=s.fn;box.appendChild(b);
+  });
+}
+
+function doDuel2Skill(type){
+  if(turnLock)return;turnLock=true;
+  if(type!=='heal')playerAttacks++;
+  renderDuel2Skills();
+  const gObj=guards[guardIdx];
+  if(type==='heal'){
+    pHp=Math.min(pMax,pHp+40);updateHpBars();showShout('ХИЛ +40 HP!',1300);
+    setTimeout(guardTurn,1000);
+  }else if(type==='crowd'){
+    showShout('ТОЛПА С ПЛАКАТАМИ АТАКУЕТ!',1500);
+    bHp-=45;updateHpBars();
+    if(bHp<=0){gObj.userData.alive=false;gObj.visible=false;turnLock=false;setTimeout(selectNextGuard,800);}
+    else setTimeout(guardTurn,1000);
+  }else if(type==='ally'){
+    playSnd('ally');showShout('СОЮЗНИК + БАН!',1500);
+    bHp-=60;updateHpBars();
+    if(bHp<=0){gObj.userData.alive=false;gObj.visible=false;turnLock=false;setTimeout(selectNextGuard,800);}
+    else setTimeout(guardTurn,1000);
+  }else if(type==='santa'){
+    playerAttacks=0;
+    showShout('С НЕБА ПАДАЕТ ЛЕДЯНАЯ ГЛЫБА! ГИГАЧАД ДЕД МОРОЗ И ОЛЕНИ!',3200);
+    const ice=new THREE.Mesh(new THREE.BoxGeometry(3.2,3.8,3.2),new THREE.MeshStandardMaterial({color:0x7dd3fc,transparent:true,opacity:0.75}));
+    ice.position.set(0,14,gObj.position.z+4);scene.add(ice);
+    const santa=makeHumanoid(0xdc2626,0xffffff);santa.scale.set(1.4,1.3,1.4);
+    santa.position.set(0,0,gObj.position.z+4);santa.visible=false;scene.add(santa);
+    const deer=[-2.2,0,2.2].map(dx=>{
+      const d=new THREE.Mesh(new THREE.BoxGeometry(0.7,0.9,1.6),new THREE.MeshStandardMaterial({color:0x78350f}));
+      d.position.set(dx,0.6,gObj.position.z+5);d.visible=false;scene.add(d);return d;
+    });
+    let t=0;
+    addAnim(dt=>{
+      t+=dt;
+      if(t<0.8){ice.position.y=Math.max(1.9,ice.position.y-dt*16);}
+      else if(t<1.6){ice.scale.multiplyScalar(0.92);santa.visible=true;}
+      else if(t<2.8){
+        ice.visible=false;
+        deer.forEach(d=>{d.visible=true;d.position.z-=dt*9;d.position.y=0.6+Math.abs(Math.sin(t*20))*0.4;});
+      }else{
+        scene.remove(ice);scene.remove(santa);deer.forEach(d=>scene.remove(d));
+        bHp=0;updateHpBars();gObj.userData.alive=false;gObj.visible=false;
+        turnLock=false;setTimeout(selectNextGuard,700);
+        return true;
+      }
+      return false;
+    });
+  }
+}
+
+function guardTurn(){
+  if(bHp<=0)return;
+  const attacks=['АТАКА БАБКИ: УДАР АВОСЬКОЙ!','АТАКА БАБКИ: КРИК «ДОЛОЙ ЕВРОПУ!»','АТАКА БАБКИ: БРОСОК ГРЕЧКОЙ!'];
+  showShout(attacks[Math.floor(Math.random()*attacks.length)],1800);
+  pHp-=22;updateHpBars();
+  if(pHp<=0){gameOver(false,'Охранницы дворца одолели тебя!');return;}
+  turnLock=false;renderDuel2Skills();
+}
+
+let lastT=performance.now();
+function loop(now){
+  requestAnimationFrame(loop);
+  const dt=Math.min(0.05,(now-lastT)/1000);lastT=now;
+
+  for(let i=animList.length-1;i>=0;i--){if(animList[i](dt))animList.splice(i,1);}
+
+  if(state==='forest'||state==='coins'){
+    if(!onBranch){
+      const spd=(keys['ShiftLeft']||keys['ShiftRight'])?9.5:5.2;
+      const fwd=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));
+      const right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
+      const move=new THREE.Vector3();
+      if(keys['KeyW'])move.add(fwd);if(keys['KeyS'])move.sub(fwd);
+      if(keys['KeyD'])move.add(right);if(keys['KeyA'])move.sub(right);
+      if(move.lengthSq()>0){move.normalize().multiplyScalar(spd*dt);playerPos.add(move);}
+      playerPos.y=1.7;
+    }else{
+      playerPos.set(onBranch.x,onBranch.y,onBranch.z);
+      branchTimer-=dt;
+      document.getElementById('status').textContent='На ветке! Пережди: '+Math.max(0,branchTimer).toFixed(1)+' с ([E] слезть)';
+      if(branchTimer<=0){onBranch=null;playerPos.y=1.7;zastoyRain=false;}
+    }
+
+    if(state==='forest'){
+      surviveTime+=dt;
+      document.getElementById('timer').textContent=surviveTime.toFixed(1)+' с';
+      if(!onBranch){
+        const nearB=branches.some(b=>Math.hypot(playerPos.x-b.x,playerPos.z-b.z)<3.5);
+        promptEl.style.display=nearB?'block':'none';
+        document.getElementById('status').textContent='Убегай! Продержись 30 сек. Ветка: [E]';
+      }else promptEl.style.display='none';
+
+      const target=onBranch?bossWander:playerPos;
+      const dx=target.x-boss.position.x,dz=target.z-boss.position.z;
+      const dist=Math.hypot(dx,dz);
+      if(dist>0.5){
+        const bSpd=onBranch?3.5:5.6;
+        boss.position.x+=(dx/dist)*bSpd*dt;
+        boss.position.z+=(dz/dist)*bSpd*dt;
+        boss.rotation.y=Math.atan2(dx,dz);
+      }else if(onBranch){
+        bossWander.set((Math.random()-0.5)*90,0,(Math.random()-0.5)*90);
+      }
+
+      const pDist=Math.hypot(playerPos.x-boss.position.x,playerPos.z-boss.position.z);
+      if(!onBranch&&pDist<34){
+        playSnd('near',Math.max(0.15,1-pDist/34));
+        if(pDist<18&&Math.random()<0.015)showShout('ДВИЖУХА! АНТИЗАСТОЙ!',1400);
+      }else stopSnd('near');
+
+      if(!onBranch&&pDist<1.45){gameOver(false,'Тебя догнали в ночном лесу!');return;}
+      if(surviveTime>=30){
+        state='challenge';stopSnd('near');document.exitPointerLock?.();
+        document.getElementById('chalOv').style.display='flex';
+      }
+    }
+
+    if(state==='coins'){
+      for(let i=coins.length-1;i>=0;i--){
+        coins[i].rotation.y+=dt*3;
+        if(Math.hypot(playerPos.x-coins[i].position.x,playerPos.z-coins[i].position.z)<1.8){
+          scene.remove(coins[i]);coins.splice(i,1);collected++;
+          document.getElementById('bills').textContent=collected;
+        }
+      }
+      guardSpeakTimer-=dt;
+      if(guardSpeakTimer<=0){
+        guardSpeakTimer=5;
+        showShout('ОХРАННИЦЫ У ДВОРЦА: '+guardPhrases[Math.floor(Math.random()*guardPhrases.length)],2600);
+      }
+      if(guards.length&&Math.hypot(playerPos.x,playerPos.z-guards[0].position.z)<9){
+        startDuel2();
+      }
+    }
+  }
+
+  if(zastoyRain){
+    rainTimer-=dt;
+    if(rainTimer<=0){rainTimer=0.28;spawnPriceTag(playerPos.x,playerPos.z);}
+  }
+  for(let i=priceTags.length-1;i>=0;i--){
+    const t=priceTags[i];t.position.y-=dt*11;
+    if(Math.hypot(t.position.x-playerPos.x,t.position.z-playerPos.z)<1.3&&Math.abs(t.position.y-playerPos.y)<1.6){
+      gameOver(false,'На тебя упал ценник с космической суммой!');return;
+    }
+    if(t.position.y<0){scene.remove(t);priceTags.splice(i,1);}
+  }
+
+  camera.position.copy(playerPos);
+  camera.rotation.order='YXZ';
+  camera.rotation.y=yaw;camera.rotation.x=pitch;
+  renderer.render(scene,camera);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
