@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Ночной Лес 3D v3.0</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;user-select:none}
+body{overflow:hidden;background:#040711;font-family:system-ui,sans-serif;color:#fff}
+#hud{position:fixed;inset:0;pointer-events:none;z-index:10}
+.bar{position:absolute;top:14px;left:14px;background:rgba(10,15,25,.85);padding:10px 14px;border-radius:10px;border:1px solid #334155;font-size:14px;line-height:1.5}
+.bar b{color:#38bdf8}
+#msg{position:absolute;top:24%;left:50%;transform:translateX(-50%);background:rgba(15,23,42,.92);padding:12px 24px;border-radius:12px;border:2px solid #f59e0b;font-size:20px;font-weight:700;display:none;text-align:center;z-index:20}
+#hint{position:absolute;bottom:95px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.8);padding:8px 18px;border-radius:8px;border:1px solid #475569;font-size:16px;display:none}
+.overlay{position:fixed;inset:0;background:rgba(4,7,17,.92);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:50;text-align:center;padding:20px}
+.overlay h1{font-size:32px;margin-bottom:12px;color:#38bdf8}
+.overlay p{max-width:520px;color:#cbd5e1;margin-bottom:20px;line-height:1.5}
+.btn{pointer-events:auto;background:#2563eb;color:#fff;border:none;padding:12px 24px;border-radius:10px;font-size:16px;font-weight:700;cursor:pointer;margin:6px;transition:.15s}
+.btn:hover{background:#1d4ed8;transform:scale(1.03)}
+.btn.red{background:#dc2626}.btn.red:hover{background:#b91c1c}
+.btn.green{background:#16a34a}.btn.green:hover{background:#15803d}
+.btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
+#duelUI{position:fixed;inset:0;pointer-events:none;display:none;z-index:30}
+.hpBox{position:absolute;top:16px;width:240px;background:rgba(15,23,42,.88);padding:10px;border-radius:10px;border:1px solid #475569}
+#pHpBox{left:16px}#bHpBox{right:16px}
+.hpBar{height:14px;background:#1e293b;border-radius:7px;overflow:hidden;margin-top:6px}
+.hpFill{height:100%;background:#22c55e;transition:width .25s}
+#bHpFill{background:#ef4444}
+#duelBtns{position:absolute;bottom:20px;right:20px;display:flex;flex-wrap:wrap;gap:8px;max-width:440px;justify-content:flex-end;pointer-events:auto}
+#dialogBox{position:fixed;bottom:30px;left:50%;transform:translateX(-50%);width:min(620px,92vw);background:rgba(15,23,42,.95);border:2px solid #38bdf8;border-radius:14px;padding:18px;display:none;z-index:40;text-align:center}
+#dialogText{font-size:18px;margin-bottom:14px;line-height:1.4}
+</style>
+</head>
+<body>
+<div id="hud">
+  <div class="bar">
+    <div>Фаза: <b id="uiPhase">Ночной лес</b></div>
+    <div>Время: <b id="uiTime">0.0</b> с | Деньги: <b id="uiMoney">0</b> ₽</div>
+    <div>Питомец: <b id="uiPet">Нет</b> | Клетка: <b id="uiCage">Нет</b></div>
+  </div>
+  <div id="msg"></div>
+  <div id="hint">Нажмите [E] для действия</div>
+</div>
+
+<div id="startScreen" class="overlay">
+  <h1>НОЧНОЙ ЛЕС 3D (v3.0)</h1>
+  <p>Управление: <b>WASD</b> — ходьба, <b>Shift</b> — бег, <b>Мышь / Стрелки</b> — обзор, <b>E</b> — залезть на ветку или взаимодействовать.<br>Продержитесь 30 секунд в лесу!</p>
+  <button class="btn green" onclick="startGame()">ВОЙТИ В ЛЕС</button>
+</div>
+
+<div id="challengeScreen" class="overlay" style="display:none">
+  <h1>ВЫЗОВ НА ДУЭЛЬ!</h1>
+  <p>Вы продержались 30 секунд! Преследователь вызывает вас на решающий бой на поляне.</p>
+  <div>
+    <button class="btn red" onclick="acceptDuel1()">ПРИНЯТЬ</button>
+    <button class="btn red" onclick="acceptDuel1()">ПРИНЯТЬ</button>
+  </div>
+</div>
+
+<div id="duelUI">
+  <div id="pHpBox" class="hpBox">
+    <div>Вы: <b id="pHpTxt">150</b> HP</div>
+    <div class="hpBar"><div id="pHpFill" class="hpFill" style="width:100%"></div></div>
+  </div>
+  <div id="bHpBox" class="hpBox">
+    <div id="bName">Босс Застоя: <b id="bHpTxt">200</b> HP</div>
+    <div class="hpBar"><div id="bHpFill" class="hpFill" style="width:100%"></div></div>
+  </div>
+  <div id="duelBtns">
+    <button class="btn green" onclick="playerAct('heal')">1. Хил</button>
+    <button class="btn" onclick="playerAct('crowd')">2. Митинг</button>
+    <button class="btn red" onclick="playerAct('ally')">3. Союзник (БАН)</button>
+    <button class="btn" id="btnSanta" style="display:none;background:#0284c7" onclick="playerAct('santa')">4. Дед Мороз</button>
+    <button class="btn" id="btnCage" style="display:none;background:#7c3aed" onclick="playerAct('cage')">5. Клетка (10с)</button>
+  </div>
+</div>
+
+<div id="dialogBox">
+  <div id="dialogText"></div>
+  <button class="btn" id="dialogNextBtn" onclick="nextDialog()">Далее</button>
+</div>
+
+<div id="endScreen" class="overlay" style="display:none">
+  <h1 id="endTitle">ПОРАЖЕНИЕ</h1>
+  <p id="endDesc">Вас поймали в ночном лесу.</p>
+  <button class="btn" onclick="location.reload()">ИГРАТЬ СНОВА</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script>
+const SOUNDS={};
+['near','zastoy','death','ally','boss_zastoy','santa','chase_bg','challenge','fight_boss','calm_bg','final_phrase','morning'].forEach(k=>{
+  const a=new Audio(k+'.mp3');a.preload='auto';
+  if(['near','chase_bg','fight_boss','calm_bg','morning'].includes(k))a.loop=true;
+  SOUNDS[k]=a;
+});
+function playSnd(k,v=1){const a=SOUNDS[k];if(!a)return;try{a.volume=v;if(!a.loop)a.currentTime=0;a.play().catch(()=>{});}catch(e){}}
+function stopSnd(k){const a=SOUNDS[k];if(a){a.pause();a.currentTime=0;}}
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x040711);
+scene.fog=new THREE.FogExp2(0x040711,0.025);
+const camera=new THREE.PerspectiveCamera(72,innerWidth/innerHeight,0.1,180);
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;
+document.body.appendChild(renderer.domElement);
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+
+const hemiLight=new THREE.HemisphereLight(0x283854,0x0c131d,0.65);scene.add(hemiLight);
+const sunLight=new THREE.DirectionalLight(0xffedd5,0);sunLight.position.set(40,60,30);scene.add(sunLight);
+
+const handGroup=new THREE.Group();
+const bodyM=new THREE.Mesh(new THREE.CylinderGeometry(0.03,0.026,0.22,12),new THREE.MeshStandardMaterial({color:0x1e293b,metalness:0.7,roughness:0.3}));
+bodyM.rotation.x=Math.PI/2;
+const lensM=new THREE.Mesh(new THREE.CircleGeometry(0.042,12),new THREE.MeshBasicMaterial({color:0xfffbeb}));
+lensM.rotation.y=Math.PI;lensM.position.z=-0.12;
+handGroup.add(bodyM,lensM);handGroup.position.set(0.28,-0.25,-0.45);camera.add(handGroup);
+
+const flashLight=new THREE.SpotLight(0xfff4d4,2.8,90,Math.PI/2.8,0.95,1.25);
+flashLight.position.set(0.28,-0.22,-0.5);flashLight.castShadow=true;
+const flashTarget=new THREE.Object3D();flashTarget.position.set(0.28,-0.22,-16);
+camera.add(flashLight,flashTarget);flashLight.target=flashTarget;
+const fillLight=new THREE.PointLight(0xffe8b8,1.1,26,1.5);fillLight.position.set(0.2,-0.1,-1.5);
+camera.add(fillLight);scene.add(camera);
+
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(420,420),new THREE.MeshStandardMaterial({color:0x0e1a13,roughness:0.95}));
+ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+
+const loader=typeof THREE.GLTFLoader!=='undefined'?new THREE.GLTFLoader():null;
+function makeHumanoid(suitColor,hairColor,opts={}){
+  const g=new THREE.Group();
+  const mSuit=new THREE.MeshStandardMaterial({color:suitColor,roughness:0.65});
+  const mSkin=new THREE.MeshStandardMaterial({color:0xf1c27d,roughness:0.55});
+  const mShoe=new THREE.MeshStandardMaterial({color:0x09090b});
+  const torso=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.2,0.75,14),mSuit);
+  torso.scale.set(1.2,1,0.78);torso.position.y=1.28;torso.castShadow=true;g.add(torso);
+  if(!opts.noTie){
+    const shirt=new THREE.Mesh(new THREE.BoxGeometry(0.16,0.4,0.06),new THREE.MeshStandardMaterial({color:0xffffff}));shirt.position.set(0,1.42,0.17);
+    const tie=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.34,0.07),new THREE.MeshStandardMaterial({color:0x991b1b}));tie.position.set(0,1.39,0.18);
+    g.add(shirt,tie);
+  }
+  const headGrp=new THREE.Group();headGrp.position.y=1.92;
+  const head=new THREE.Mesh(new THREE.SphereGeometry(0.21,16,14),mSkin);head.scale.set(0.92,1.08,0.98);
+  const nose=new THREE.Mesh(new THREE.ConeGeometry(0.035,0.09,8),mSkin);nose.rotation.x=Math.PI/2.2;nose.position.set(0,-0.01,0.2);
+  const eyeM=new THREE.MeshBasicMaterial({color:0x0f172a});
+  const eL=new THREE.Mesh(new THREE.SphereGeometry(0.02,6,6),eyeM);eL.position.set(-0.07,0.03,0.185);
+  const eR=eL.clone();eR.position.x=0.07;
+  const hair=new THREE.Mesh(new THREE.SphereGeometry(0.215,14,10,0,Math.PI*2,0,Math.PI*0.45),new THREE.MeshStandardMaterial({color:hairColor}));
+  hair.position.set(0,0.03,-0.01);headGrp.add(head,nose,eL,eR,hair);
+  if(opts.beard){
+    const beard=new THREE.Mesh(new THREE.ConeGeometry(0.18,0.36,12),new THREE.MeshStandardMaterial({color:opts.beardColor||0xffffff}));
+    beard.rotation.x=Math.PI;beard.position.set(0,-0.22,0.1);headGrp.add(beard);
+  }
+  g.add(headGrp);
+  function limb(r,len,shoe){
+    const p=new THREE.Group();
+    const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r*0.8,len,10),mSuit);m.position.y=-len/2;p.add(m);
+    if(shoe){const s=new THREE.Mesh(new THREE.BoxGeometry(0.15,0.1,0.26),mShoe);s.position.set(0,-len-0.02,0.05);p.add(s);}
+    return p;
+  }
+  const legL=limb(0.1,0.82,true);legL.position.set(-0.13,0.86,0);
+  const legR=limb(0.1,0.82,true);legR.position.set(0.13,0.86,0);
+  const armL=limb(0.08,0.66,false);armL.position.set(-0.35,1.58,0);
+  const armR=limb(0.08,0.66,false);armR.position.set(0.35,1.58,0);
+  g.add(legL,legR,armL,armR);g.userData.rig={head:headGrp,legL,legR,armL,armR};
+  return g;
+}
+function animateWalk(m,t,spd=1,up=false){
+  const r=m.userData?.rig;if(!r)return;
+  const s=Math.sin(t*11*spd);
+  r.legL.rotation.x=s*0.65;r.legR.rotation.x=-s*0.65;
+  r.armL.rotation.x=up?-2.4:-s*0.55;r.armR.rotation.x=up?-2.4:s*0.55;
+}
+function animateIdle(m,t){
+  const r=m.userData?.rig;if(!r)return;
+  r.legL.rotation.x=r.legR.rotation.x=0;
+  r.armL.rotation.x=Math.sin(t*2)*0.06;r.armR.rotation.x=-Math.sin(t*2)*0.06;
+  r.head.rotation.y=Math.sin(t*1.5)*0.16;
+}
+function loadModel(file,fbFn){
+  const w=new THREE.Group();const fb=fbFn();w.add(fb);w.userData.rig=fb.userData.rig;
+  if(loader)loader.load(file,gl=>{w.remove(fb);w.userData.rig=null;w.add(gl.scene);},undefined,()=>{});
+  return w;
+}
+
+let state='MENU',surviveTime=0,money=0,hasPet=false,hasCage=false,petMesh=null;
+let yaw=0,pitch=0,onBranch=false,branchTimer=0,bossWanderTimer=0,bossWanderAngle=0;
+let pHp=150,pMaxHp=150,bHp=200,bMaxHp=200,duelTurn='PLAYER',duelBusy=false;
+let guardIdx=0,atkCount=0,cageTurns=0,palaceFalling=false,palaceRot=0,dawnProgress=0;
+const keys={},trees=[],fallingTags=[],bills=[],guards=[],marketWalkers=[],stalls=[];
+
+const trunkG=new THREE.CylinderGeometry(0.28,0.48,14,8),trunkM=new THREE.MeshStandardMaterial({color:0x3b2314,roughness:0.9});
+const leafG=new THREE.ConeGeometry(2.6,6.5,8),leafM=new THREE.MeshStandardMaterial({color:0x0f2e1c,roughness:0.85});
+const brG=new THREE.CylinderGeometry(0.1,0.16,2.8,6);
+for(let i=0;i<115;i++){
+  const x=(Math.random()-0.5)*160,z=(Math.random()-0.5)*160;
+  if(Math.hypot(x,z)<10||(Math.abs(x)<16&&z<-15&&z>-75))continue;
+  const t=new THREE.Group();t.position.set(x,0,z);
+  const tr=new THREE.Mesh(trunkG,trunkM);tr.position.y=7;tr.castShadow=true;t.add(tr);
+  for(let j=0;j<3;j++){const l=new THREE.Mesh(leafG,leafM);l.position.y=7+j*2.8;l.scale.setScalar(1-j*0.2);t.add(l);}
+  const hasBr=i%3===0;
+  if(hasBr){const br=new THREE.Mesh(brG,trunkM);br.rotation.z=Math.PI/2.4;br.position.set(1.2,4.6,0);t.add(br);}
+  scene.add(t);trees.push({x,z,hasBr});
+}
+
+const boss=loadModel('boss.glb',()=>makeHumanoid(0x1e293b,0xd4a373));
+boss.position.set(0,0,-24);scene.add(boss);
+
+function showMsg(txt,ms=2600){
+  const el=document.getElementById('msg');el.innerHTML=txt;el.style.display='block';
+  clearTimeout(el._t);el._t=setTimeout(()=>el.style.display='none',ms);
+}
+function addMoney(v){money+=v;document.getElementById('uiMoney').textContent=money;}
+function gameOver(txt){
+  state='DEAD';['chase_bg','near','fight_boss','calm_bg','morning'].forEach(stopSnd);
+  playSnd('death',0.9);document.getElementById('duelUI').style.display='none';
+  document.getElementById('endDesc').textContent=txt;document.getElementById('endScreen').style.display='flex';
+  if(document.pointerLockElement)document.exitPointerLock();
+}
+function startGame(){
+  document.getElementById('startScreen').style.display='none';
+  camera.position.set(0,1.7,4);state='FOREST';playSnd('chase_bg',0.35);
+  renderer.domElement.requestPointerLock?.();
+}
+
+addEventListener('keydown',e=>{
+  keys[e.code]=true;
+  if(e.code==='KeyE'||e.code==='KeyY')tryInteract();
+});
+addEventListener('keyup',e=>keys[e.code]=false);
+addEventListener('blur',()=>{for(const k in keys)keys[k]=false;});
+addEventListener('mousemove',e=>{
+  if(!['FOREST','COLLECT','MARKET','FINALE_WATCH'].includes(state))return;
+  if(document.pointerLockElement===renderer.domElement||e.buttons===1){
+    yaw-=e.movementX*0.0024;pitch=Math.max(-1.2,Math.min(1.2,pitch-e.movementY*0.0024));
+  }
+});
+renderer.domElement.addEventListener('click',()=>{
+  if(['FOREST','COLLECT','MARKET','FINALE_WATCH'].includes(state))renderer.domElement.requestPointerLock?.();
+});
+
+function spawnPriceTag(px,pz){
+  const c=document.createElement('canvas');c.width=256;c.height=128;
+  const ctx=c.getContext('2d');ctx.fillStyle='#facc15';ctx.fillRect(0,0,256,128);
+  ctx.strokeStyle='#dc2626';ctx.lineWidth=10;ctx.strokeRect(5,5,246,118);
+  ctx.fillStyle='#000';ctx.font='bold 34px sans-serif';ctx.fillText('КУРИЦА',18,48);
+  ctx.fillStyle='#dc2626';ctx.font='bold 42px sans-serif';ctx.fillText('9825 ₽',18,102);
+  const m=new THREE.Mesh(new THREE.BoxGeometry(1.5,0.8,0.1),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c)}));
+  m.position.set(px+(Math.random()-0.5)*14,18+Math.random()*8,pz+(Math.random()-0.5)*14);
+  scene.add(m);fallingTags.push(m);
+}
+
+function acceptDuel1(){
+  document.getElementById('challengeScreen').style.display='none';
+  state='DUEL1';duelTurn='PLAYER';duelBusy=false;pHp=150;pMaxHp=150;bHp=200;bMaxHp=200;
+  document.getElementById('bName').innerHTML='Босс Застоя: <b id="bHpTxt">200</b> HP';
+  updateHpUI();document.getElementById('duelUI').style.display='block';
+  document.getElementById('uiPhase').textContent='Дуэль на поляне';
+  camera.position.set(0,2.2,8);yaw=0;pitch=-0.12;
+  boss.position.set(0,0,-4);boss.rotation.y=0;
+  const spot1=new THREE.SpotLight(0xffffff,3,40,0.6,0.5);spot1.position.set(-5,12,2);spot1.target=boss;
+  const spot2=new THREE.SpotLight(0xffffff,3,40,0.6,0.5);spot2.position.set(5,12,2);spot2.target=boss;
+  scene.add(spot1,spot2);playSnd('fight_boss',0.45);
+}
+function updateHpUI(){
+  document.getElementById('pHpTxt').textContent=Math.max(0,pHp);
+  document.getElementById('pHpFill').style.width=Math.max(0,pHp/pMaxHp*100)+'%';
+  document.getElementById('bHpTxt').textContent=Math.max(0,bHp);
+  document.getElementById('bHpFill').style.width=Math.max(0,bHp/bMaxHp*100)+'%';
+}
+</script>
+<script src="market.js"></script>
+</body>
+</html>
