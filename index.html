@@ -1,0 +1,1109 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ночной Лес 3D: Побег от В.В. Путина</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; user-select: none; }
+  body { overflow: hidden; background: #0b1628; color: #f8fafc; }
+  #canvas-container { position: fixed; inset: 0; z-index: 1; }
+
+  .hud { position: fixed; z-index: 10; pointer-events: none; inset: 0; padding: 18px; display: flex; flex-direction: column; justify-content: space-between; }
+  .top-bar { display: flex; justify-content: space-between; align-items: flex-start; gap: 15px; }
+  .panel { background: rgba(10, 18, 30, 0.85); backdrop-filter: blur(8px); border: 1px solid rgba(148, 163, 184, 0.28); border-radius: 12px; padding: 12px 16px; pointer-events: auto; }
+
+  .stat-label { font-size: 0.75rem; color: #94a3b8; text-transform: uppercase; letter-spacing: 1px; }
+  .stat-val { font-size: 1.5rem; font-weight: 800; color: #38bdf8; }
+  .danger-bar-wrap { width: 220px; height: 10px; background: #1e293b; border-radius: 6px; overflow: hidden; margin-top: 6px; }
+  .danger-bar { height: 100%; width: 0%; background: linear-gradient(90deg, #22c55e, #eab308, #ef4444); transition: width 0.1s; }
+
+  #branch-timer-box {
+    display: none;
+    background: rgba(20, 83, 45, 0.92);
+    border: 1px solid #4ade80;
+    color: #dcfce7;
+    padding: 10px 18px;
+    border-radius: 10px;
+    font-weight: 700;
+    font-size: 1rem;
+    text-align: center;
+  }
+
+  #zastoy-banner {
+    display: none;
+    position: fixed;
+    top: 85px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(153, 27, 27, 0.95);
+    border: 2px solid #fca5a5;
+    color: #fff;
+    padding: 12px 24px;
+    border-radius: 12px;
+    font-size: 1.25rem;
+    font-weight: 900;
+    letter-spacing: 1px;
+    z-index: 20;
+    box-shadow: 0 0 30px rgba(239, 68, 68, 0.8);
+    animation: pulse 0.6s infinite alternate;
+  }
+  @keyframes pulse { from { transform: translateX(-50%) scale(1); } to { transform: translateX(-50%) scale(1.06); } }
+
+  #shout-subtitle {
+    position: fixed;
+    bottom: 115px;
+    left: 50%;
+    transform: translateX(-50%) scale(0.95);
+    background: rgba(15, 23, 42, 0.95);
+    border: 2px solid #f59e0b;
+    color: #fde047;
+    padding: 10px 24px;
+    border-radius: 10px;
+    font-size: 1.25rem;
+    font-weight: 800;
+    z-index: 15;
+    opacity: 0;
+    transition: opacity 0.18s, transform 0.18s;
+    pointer-events: none;
+    box-shadow: 0 0 20px rgba(245, 158, 11, 0.45);
+    text-align: center;
+  }
+  #shout-subtitle.active {
+    opacity: 1;
+    transform: translateX(-50%) scale(1.03);
+  }
+
+  #prompt-msg {
+    position: fixed;
+    bottom: 70px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(15, 23, 42, 0.88);
+    border: 1px solid #38bdf8;
+    color: #e2e8f0;
+    padding: 6px 14px;
+    border-radius: 8px;
+    font-size: 0.85rem;
+    z-index: 15;
+    pointer-events: none;
+  }
+
+  .bottom-bar { display: flex; justify-content: space-between; align-items: flex-end; gap: 15px; flex-wrap: wrap; }
+  .controls-hint { font-size: 0.8rem; color: #cbd5e1; line-height: 1.5; }
+  .controls-hint kbd { background: #334155; padding: 2px 6px; border-radius: 4px; font-family: monospace; color: #38bdf8; }
+
+  #crosshair {
+    position: fixed; top: 50%; left: 50%; width: 10px; height: 10px;
+    transform: translate(-50%, -50%); pointer-events: none; z-index: 5;
+    border: 2px solid rgba(255, 255, 255, 0.65); border-radius: 50%;
+  }
+
+  .overlay {
+    position: fixed; inset: 0; background: rgba(2, 6, 23, 0.85); z-index: 30;
+    display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 20px;
+  }
+  .overlay h1 { font-size: 2.2rem; color: #38bdf8; margin-bottom: 12px; }
+  .overlay p { color: #cbd5e1; max-width: 580px; margin-bottom: 24px; line-height: 1.6; }
+  .btn-main {
+    background: linear-gradient(135deg, #0284c7, #38bdf8); color: #fff; border: none;
+    padding: 14px 36px; font-size: 1.1rem; font-weight: bold; border-radius: 10px; cursor: pointer;
+    box-shadow: 0 0 22px rgba(56, 189, 248, 0.5);
+  }
+  .btn-main:hover { filter: brightness(1.1); }
+  .btn-test {
+    background: #1e293b; color: #38bdf8; border: 1px solid #38bdf8;
+    padding: 4px 10px; font-size: 0.72rem; border-radius: 6px; cursor: pointer; margin-top: 6px;
+  }
+  .btn-test:hover { background: #334155; }
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+<div id="canvas-container"></div>
+<div id="crosshair"></div>
+<div id="zastoy-banner">⚠️ ЗАСТОЙ! ПАДАЮТ ЦЕННИКИ! ⚠️</div>
+<div id="shout-subtitle"></div>
+<div id="prompt-msg">Найдите сосну с низкой веткой и нажмите <b>E</b>, чтобы забраться наверх</div>
+
+<div class="overlay" id="start-screen">
+  <h1>🌲 Ночной Лес 3D: Побег от В.В. Путина</h1>
+  <p>Вы свободно ходите по тёмному сосновому лесу (движение только по клавишам <b>WASD</b>, без автобега).<br><br>
+  • При приближении <b>В.В. Путина</b> играет музыка (<i>near.mp3</i>).<br>
+  • Заберитесь на <b>высокую сосновую ветку</b> (клавиша <b>E</b>) и ждите <b>10 секунд</b>. Есть <b>20% шанс</b>, что зазвучит <i>«Нам скучно, застой, хочется движухи»</i> (<i>zastoy.mp3</i>) и начнут бесконечно падать магазинные ценники!<br>
+  • При проигрыше включается громкий звук <i>«Россия! Путин! Победа!»</i> (<i>death.mp3</i>).</p>
+  <button class="btn-main" id="start-btn">ВОЙТИ В ЛЕС</button>
+</div>
+
+<div class="overlay" id="gameover-screen" style="display: none;">
+  <h1 id="go-title" style="color: #ef4444;">ИГРА ОКОНЧЕНА</h1>
+  <p id="go-reason">В.В. Путин настиг вас в лесу.</p>
+  <button class="btn-main" id="restart-btn">ПОПРОБОВАТЬ СНОВА</button>
+</div>
+
+<div class="hud">
+  <div class="top-bar">
+    <div class="panel">
+      <div class="stat-label">Время выживания</div>
+      <div class="stat-val" id="survive-time">00:00</div>
+      <div class="stat-label" style="margin-top: 8px;">Близость В.В. Путина</div>
+      <div class="danger-bar-wrap"><div class="danger-bar" id="danger-bar"></div></div>
+    </div>
+
+    <div id="branch-timer-box">
+      🌲 На сосновой ветке: <span id="branch-sec">10.0</span> сек.
+    </div>
+
+    <div class="panel" style="text-align: right;">
+      <div class="stat-label">Выносливость (Бег)</div>
+      <div class="stat-val" id="stamina-val" style="color: #22c55e;">100%</div>
+      <div style="font-size: 0.75rem; color: #94a3b8; margin-top: 4px;" id="audio-status">Звук: near / zastoy / death.mp3</div>
+      <button class="btn-test" id="test-sound-btn">🔊 Проверить звук</button>
+    </div>
+  </div>
+
+  <div class="bottom-bar">
+    <div class="panel controls-hint">
+      <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> — Свободное перемещение (без автобега) &nbsp;|&nbsp;
+      <kbd>Shift</kbd> — Бег &nbsp;|&nbsp;
+      <kbd>Зажать мышь + тянуть</kbd> (или <kbd>←</kbd><kbd>→</kbd>) — Поворот камеры &nbsp;|&nbsp;
+      <kbd>E</kbd> (<kbd>У</kbd>) — Ветка
+    </div>
+  </div>
+</div>
+
+<script>
+// --- НАДЁЖНАЯ СИСТЕМА ЗВУКА: ЛОКАЛЬНЫЕ ФАЙЛЫ near.mp3, zastoy.mp3, death.mp3 БЕЗ ОБРЕЗКИ ---
+let audioCtx = null;
+function ensureAudioCtx() {
+  if (!audioCtx) {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (Ctx) audioCtx = new Ctx();
+  }
+  if (audioCtx && audioCtx.state === 'suspended') {
+    audioCtx.resume().catch(() => {});
+  }
+}
+
+let wideSynthInterval = null;
+let wideSynthStep = 0;
+let wideSynthVol = 0;
+function startWideSynth() {
+  if (wideSynthInterval) return;
+  ensureAudioCtx();
+  const notes = [110, 110, 130.81, 146.83, 130.81, 110, 98, 110];
+  wideSynthInterval = setInterval(() => {
+    if (!audioCtx || wideSynthVol <= 0.02) return;
+    try {
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(notes[wideSynthStep % notes.length], now);
+      gain.gain.setValueAtTime(wideSynthVol * 0.18, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.24);
+      wideSynthStep++;
+    } catch (e) {}
+  }, 260);
+}
+
+function stopWideSynth() {
+  wideSynthVol = 0;
+  if (wideSynthInterval) {
+    clearInterval(wideSynthInterval);
+    wideSynthInterval = null;
+  }
+}
+
+function playVictorySynth() {
+  ensureAudioCtx();
+  if (!audioCtx) return;
+  const chords = [261.63, 329.63, 392.00, 523.25];
+  chords.forEach((freq, idx) => {
+    setTimeout(() => {
+      try {
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(0.18, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.48);
+      } catch (e) {}
+    }, idx * 140);
+  });
+}
+
+const SOUNDS = {
+  widePutin: ['near.mp3'],
+  deathVictory: ['death.mp3'],
+  zastoyDvizhukha: ['zastoy.mp3']
+};
+
+function createSoundElement(urls, loop = false) {
+  const el = document.createElement('audio');
+  el.preload = 'auto';
+  el.loop = loop;
+  let idx = 0;
+  el.src = urls[0];
+  el.onerror = () => {
+    idx++;
+    if (idx < urls.length) {
+      el.src = urls[idx];
+    } else {
+      el._failed = true;
+    }
+  };
+  document.body.appendChild(el);
+  return el;
+}
+
+const widePutinAudio = createSoundElement(SOUNDS.widePutin, true);
+const zastoyAudio = createSoundElement(SOUNDS.zastoyDvizhukha, false);
+const deathAudio = createSoundElement(SOUNDS.deathVictory, false);
+
+function showPhraseBanner(text, isDanger = false) {
+  const sub = document.getElementById('shout-subtitle');
+  sub.textContent = `🗣️ В.В. Путин: «${text}»`;
+  sub.style.borderColor = isDanger ? '#ef4444' : '#f59e0b';
+  sub.style.color = isDanger ? '#fca5a5' : '#fde047';
+  sub.classList.add('active');
+  clearTimeout(sub._t);
+  sub._t = setTimeout(() => { sub.classList.remove('active'); }, 4500);
+}
+
+function speakRussian(text) {
+  if ('speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'ru-RU';
+      u.pitch = 0.78;
+      u.rate = 1.02;
+      u.volume = 1.0;
+      window.speechSynthesis.speak(u);
+    } catch (e) {}
+  }
+}
+
+function playZastoyWordsOnly() {
+  showPhraseBanner('Нам скучно, застой, хочется движухи!', true);
+  if (!zastoyAudio._failed) {
+    try {
+      zastoyAudio.pause();
+      zastoyAudio.currentTime = 0;
+      zastoyAudio.volume = 1.0;
+      zastoyAudio.play().then(() => {
+        document.getElementById('audio-status').textContent = 'Звук: zastoy.mp3';
+      }).catch(() => {
+        speakRussian('Нам скучно, застой, хочется движухи!');
+      });
+      return;
+    } catch (e) {}
+  }
+  speakRussian('Нам скучно, застой, хочется движухи!');
+}
+
+function playDeathSound() {
+  widePutinAudio.pause();
+  stopWideSynth();
+  zastoyAudio.pause();
+  showPhraseBanner('РОССИЯ! ПУТИН! ПОБЕДА!', true);
+  if (!deathAudio._failed) {
+    try {
+      deathAudio.currentTime = 0;
+      deathAudio.volume = 1.0;
+      deathAudio.play().catch(() => {
+        playVictorySynth();
+        speakRussian('Россия! Путин! Победа!');
+      });
+      return;
+    } catch (e) {}
+  }
+  playVictorySynth();
+  speakRussian('Россия! Путин! Победа!');
+}
+
+document.getElementById('test-sound-btn').addEventListener('click', () => {
+  ensureAudioCtx();
+  playZastoyWordsOnly();
+});
+
+// --- ПРОЦЕДУРНЫЕ ТЕКСТУРЫ ---
+function createBarkTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#4e342e';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 300; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(20,10,5,0.45)' : 'rgba(109,76,65,0.4)';
+    ctx.fillRect(Math.random() * 256, Math.random() * 256, 3 + Math.random() * 5, 25 + Math.random() * 50);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 6);
+  return tex;
+}
+
+function createGroundTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 512;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#1b331e';
+  ctx.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 2000; i++) {
+    ctx.fillStyle = i % 3 === 0 ? '#27472b' : (i % 3 === 1 ? '#3b2e22' : '#142616');
+    ctx.fillRect(Math.random() * 512, Math.random() * 512, 3, 7);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(45, 45);
+  return tex;
+}
+
+function createFaceTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#f1c29b';
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillRect(0, 0, 45, 95);
+  ctx.fillRect(211, 0, 45, 95);
+  ctx.fillRect(0, 0, 256, 22);
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillRect(68, 92, 42, 7);
+  ctx.fillRect(146, 92, 42, 7);
+  ctx.fillStyle = '#1e293b';
+  ctx.beginPath();
+  ctx.arc(89, 108, 7, 0, Math.PI * 2);
+  ctx.arc(167, 108, 7, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#c68b63';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(128, 105);
+  ctx.lineTo(122, 145);
+  ctx.lineTo(135, 148);
+  ctx.stroke();
+  ctx.fillStyle = '#7f1d1d';
+  ctx.beginPath();
+  ctx.ellipse(128, 182, 22, 11, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  return new THREE.CanvasTexture(c);
+}
+
+function createNameTagTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+  ctx.fillRect(0, 0, 512, 128);
+  ctx.strokeStyle = '#ef4444';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(3, 3, 506, 122);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 48px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('В.В. ПУТИН', 256, 66);
+  return new THREE.CanvasTexture(c);
+}
+
+function createPriceTagTexture() {
+  const items = [
+    { name: 'МОЛОКО 0.9Л', price: '4 890 ₽' },
+    { name: 'ХЛЕБ НАРЕЗНОЙ', price: '2 450 ₽' },
+    { name: 'ЯЙЦА С1 (10 ШТ)', price: '7 990 ₽' },
+    { name: 'КАРТОФЕЛЬ 1КГ', price: '3 190 ₽' },
+    { name: 'МАСЛО СЛИВОЧНОЕ', price: '12 500 ₽' },
+    { name: 'ГРЕЧКА 800Г', price: '5 600 ₽' },
+    { name: 'СЫР РОССИЙСКИЙ', price: '18 900 ₽' }
+  ];
+  const item = items[Math.floor(Math.random() * items.length)];
+
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 256;
+  const ctx = c.getContext('2d');
+
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(0, 0, 512, 256);
+
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(0, 0, 512, 58);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 30px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('СУПЕРЦЕНА • АКЦИЯ', 256, 40);
+
+  ctx.fillStyle = '#0f172a';
+  ctx.font = 'bold 32px sans-serif';
+  ctx.fillText(item.name, 256, 105);
+
+  ctx.fillStyle = '#b91c1c';
+  ctx.font = '900 84px sans-serif';
+  ctx.fillText(item.price, 256, 205);
+
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, 502, 246);
+
+  return new THREE.CanvasTexture(c);
+}
+
+// --- СЦЕНА THREE.JS ---
+const container = document.getElementById('canvas-container');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b1628);
+scene.fog = new THREE.FogExp2(0x0b1628, 0.013);
+
+const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 300);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+container.appendChild(renderer.domElement);
+
+const ambientLight = new THREE.AmbientLight(0x64748b, 0.9);
+scene.add(ambientLight);
+
+const hemiLight = new THREE.HemisphereLight(0x7dd3fc, 0x1e293b, 0.95);
+scene.add(hemiLight);
+
+const moonLight = new THREE.DirectionalLight(0xbae6fd, 1.1);
+moonLight.position.set(40, 80, 30);
+scene.add(moonLight);
+
+const flashlight = new THREE.PointLight(0xfffbeb, 2.2, 48, 1.2);
+camera.add(flashlight);
+scene.add(camera);
+
+const groundMesh = new THREE.Mesh(
+  new THREE.PlaneGeometry(400, 400),
+  new THREE.MeshStandardMaterial({ map: createGroundTexture(), roughness: 0.88 })
+);
+groundMesh.rotation.x = -Math.PI / 2;
+scene.add(groundMesh);
+
+// --- СОСНОВЫЙ ЛЕС И ВЕТКИ ДЛЯ УКРЫТИЯ ---
+const barkTex = createBarkTexture();
+const barkMat = new THREE.MeshStandardMaterial({ map: barkTex, roughness: 0.85 });
+const needleMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.8 });
+
+const trees = [];
+const FOREST_RADIUS = 130;
+
+function buildForest() {
+  for (let i = 0; i < 160; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const dist = 10 + Math.random() * (FOREST_RADIUS - 10);
+    const x = Math.cos(angle) * dist;
+    const z = Math.sin(angle) * dist;
+
+    if (Math.hypot(x, z) < 9) continue;
+
+    const treeGroup = new THREE.Group();
+    treeGroup.position.set(x, 0, z);
+
+    const trunkH = 18 + Math.random() * 8;
+    const trunkR = 0.65 + Math.random() * 0.25;
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(trunkR * 0.6, trunkR, trunkH, 10), barkMat);
+    trunk.position.y = trunkH / 2;
+    treeGroup.add(trunk);
+
+    for (let tier = 0; tier < 4; tier++) {
+      const coneR = 4.2 - tier * 0.75;
+      const coneH = 5.5;
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(coneR, coneH, 9), needleMat);
+      cone.position.y = trunkH - 6 + tier * 2.6;
+      treeGroup.add(cone);
+    }
+
+    const hasBranch = (i % 3 === 0);
+    let branchWorldPos = null;
+    if (hasBranch) {
+      const branchAngle = Math.random() * Math.PI * 2;
+      const branchY = 7.2;
+      const branchLen = 3.6;
+
+      const branchPivot = new THREE.Group();
+      branchPivot.position.set(0, branchY, 0);
+      branchPivot.rotation.y = branchAngle;
+
+      const branchWood = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.22, 0.35, branchLen, 8),
+        barkMat
+      );
+      branchWood.rotation.z = -Math.PI / 2.2;
+      branchWood.position.set(branchLen / 2, 0.2, 0);
+
+      const branchNeedles = new THREE.Mesh(
+        new THREE.BoxGeometry(2.6, 0.4, 1.8),
+        new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x064e3b, emissiveIntensity: 0.4 })
+      );
+      branchNeedles.position.set(branchLen * 0.72, 0.45, 0);
+
+      branchPivot.add(branchWood, branchNeedles);
+      treeGroup.add(branchPivot);
+
+      branchWorldPos = new THREE.Vector3(
+        x + Math.cos(branchAngle) * (branchLen * 0.72),
+        branchY + 1.3,
+        z - Math.sin(branchAngle) * (branchLen * 0.72)
+      );
+    }
+
+    scene.add(treeGroup);
+    trees.push({ x, z, radius: trunkR + 0.35, hasBranch, branchPos: branchWorldPos });
+  }
+}
+buildForest();
+
+// --- ДЕТАЛИЗИРОВАННАЯ 3D МОДЕЛЬ В.В. ПУТИНА ---
+const putin = new THREE.Group();
+putin.position.set(22, 0, -22);
+scene.add(putin);
+
+const suitMat = new THREE.MeshStandardMaterial({ color: 0x162032, roughness: 0.48, metalness: 0.08 });
+const lapelMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.42 });
+const shirtMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 });
+const tieMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.35, metalness: 0.15 });
+const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c29b, roughness: 0.65 });
+const hairMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.8 });
+const shoeMat = new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.25, metalness: 0.3 });
+
+// Левая и правая ноги с коленями и туфлями
+const leftLegGroup = new THREE.Group();
+leftLegGroup.position.set(-0.22, 1.0, 0);
+const leftThigh = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.14, 0.52, 14), suitMat);
+leftThigh.position.y = -0.26;
+const leftShin = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.12, 0.48, 14), suitMat);
+leftShin.position.y = -0.74;
+const leftShoe = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.12, 0.42), shoeMat);
+leftShoe.position.set(0, -0.96, 0.08);
+leftLegGroup.add(leftThigh, leftShin, leftShoe);
+
+const rightLegGroup = new THREE.Group();
+rightLegGroup.position.set(0.22, 1.0, 0);
+const rightThigh = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.14, 0.52, 14), suitMat);
+rightThigh.position.y = -0.26;
+const rightShin = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.12, 0.48, 14), suitMat);
+rightShin.position.y = -0.74;
+const rightShoe = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.12, 0.42), shoeMat);
+rightShoe.position.set(0, -0.96, 0.08);
+rightLegGroup.add(rightThigh, rightShin, rightShoe);
+
+// Объёмный торс пиджака, плечи, лацканы, рубашка и галстук
+const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.39, 1.15, 18), suitMat);
+torso.scale.set(1.15, 1, 0.68);
+torso.position.y = 1.56;
+
+const shoulders = new THREE.Mesh(new THREE.SphereGeometry(0.52, 18, 14), suitMat);
+shoulders.scale.set(1.18, 0.42, 0.65);
+shoulders.position.y = 2.08;
+
+const shirt = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.72, 0.14), shirtMat);
+shirt.position.set(0, 1.78, 0.28);
+
+const tieKnot = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 0.08), tieMat);
+tieKnot.position.set(0, 1.98, 0.34);
+const tieBody = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.58, 0.05), tieMat);
+tieBody.position.set(0, 1.66, 0.35);
+
+const leftLapel = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.62, 0.06), lapelMat);
+leftLapel.position.set(-0.14, 1.82, 0.32);
+leftLapel.rotation.z = -0.18;
+const rightLapel = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.62, 0.06), lapelMat);
+rightLapel.position.set(0.14, 1.82, 0.32);
+rightLapel.rotation.z = 0.18;
+
+const btn1 = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.02, 10), lapelMat);
+btn1.rotation.x = Math.PI / 2;
+btn1.position.set(0, 1.48, 0.34);
+const btn2 = btn1.clone();
+btn2.position.set(0, 1.28, 0.33);
+
+// Объёмные руки с манжетами и кистями
+const leftArmGroup = new THREE.Group();
+leftArmGroup.position.set(-0.62, 2.02, 0);
+const leftSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.11, 0.86, 14), suitMat);
+leftSleeve.position.y = -0.43;
+const leftCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.105, 0.07, 14), shirtMat);
+leftCuff.position.y = -0.88;
+const leftHand = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 12), skinMat);
+leftHand.scale.set(0.85, 1.15, 0.7);
+leftHand.position.y = -0.98;
+leftArmGroup.add(leftSleeve, leftCuff, leftHand);
+
+const rightArmGroup = new THREE.Group();
+rightArmGroup.position.set(0.62, 2.02, 0);
+const rightSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.11, 0.86, 14), suitMat);
+rightSleeve.position.y = -0.43;
+const rightCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.105, 0.07, 14), shirtMat);
+rightCuff.position.y = -0.88;
+const rightHand = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 12), skinMat);
+rightHand.scale.set(0.85, 1.15, 0.7);
+rightHand.position.y = -0.98;
+rightArmGroup.add(rightSleeve, rightCuff, rightHand);
+
+// Шея и объёмная 3D-голова с чертами лица
+const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.22, 14), skinMat);
+neck.position.y = 2.22;
+
+const headGroup = new THREE.Group();
+headGroup.position.y = 2.58;
+
+const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.35, 24, 20), skinMat);
+cranium.scale.set(0.92, 1.12, 0.98);
+
+const jaw = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.21, 0.24, 18), skinMat);
+jaw.scale.set(0.95, 1, 0.92);
+jaw.position.set(0, -0.18, 0.03);
+
+const nose = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.16, 12), skinMat);
+nose.rotation.x = Math.PI / 2.3;
+nose.position.set(0, -0.02, 0.35);
+
+const leftEar = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 10), skinMat);
+leftEar.scale.set(0.45, 1.2, 0.7);
+leftEar.position.set(-0.32, -0.02, -0.02);
+const rightEar = leftEar.clone();
+rightEar.position.set(0.32, -0.02, -0.02);
+
+const browMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.8 });
+const leftBrow = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.025, 0.03), browMat);
+leftBrow.position.set(-0.12, 0.08, 0.31);
+leftBrow.rotation.z = -0.08;
+const rightBrow = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.025, 0.03), browMat);
+rightBrow.position.set(0.12, 0.08, 0.31);
+rightBrow.rotation.z = 0.08;
+
+const eyeWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.2 });
+const irisMat = new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.2 });
+const leftEye = new THREE.Mesh(new THREE.SphereGeometry(0.038, 12, 12), eyeWhiteMat);
+leftEye.position.set(-0.12, 0.03, 0.30);
+const leftIris = new THREE.Mesh(new THREE.SphereGeometry(0.02, 10, 10), irisMat);
+leftIris.position.set(-0.12, 0.03, 0.33);
+
+const rightEye = new THREE.Mesh(new THREE.SphereGeometry(0.038, 12, 12), eyeWhiteMat);
+rightEye.position.set(0.12, 0.03, 0.30);
+const rightIris = new THREE.Mesh(new THREE.SphereGeometry(0.02, 10, 10), irisMat);
+rightIris.position.set(0.12, 0.03, 0.33);
+
+const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.02, 0.03), new THREE.MeshStandardMaterial({ color: 0xb97a63 }));
+mouth.position.set(0, -0.15, 0.31);
+
+const hairBack = new THREE.Mesh(new THREE.SphereGeometry(0.355, 20, 16, 0, Math.PI * 2, 0, Math.PI * 0.55), hairMat);
+hairBack.rotation.x = -0.35;
+hairBack.position.set(0, 0.04, -0.04);
+
+headGroup.add(cranium, jaw, nose, leftEar, rightEar, leftBrow, rightBrow, leftEye, leftIris, rightEye, rightIris, mouth, hairBack);
+
+const nameSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: createNameTagTexture() }));
+nameSprite.position.set(0, 3.45, 0);
+nameSprite.scale.set(2.4, 0.6, 1);
+
+putin.add(leftLegGroup, rightLegGroup, torso, shoulders, shirt, tieKnot, tieBody, leftLapel, rightLapel, btn1, btn2, leftArmGroup, rightArmGroup, neck, headGroup, nameSprite);
+
+// --- СОСТОЯНИЕ ИГРЫ И МЕХАНИКИ ---
+let isPlaying = false;
+let gameOver = false;
+let surviveTime = 0;
+let stamina = 100;
+
+let isOnBranch = false;
+let branchTimer = 10.0;
+let activeBranchTree = null;
+
+let zastoyActive = false;
+let priceTags = [];
+let tagSpawnTimer = 0;
+
+const playerPos = new THREE.Vector3(0, 1.7, 0);
+let yaw = 0;
+let pitch = 0;
+
+let putinState = 'patrol';
+let patrolTarget = new THREE.Vector3(-25, 0, 25);
+let walkAnim = 0;
+
+let isDraggingMouse = false;
+let prevMouseX = 0;
+let prevMouseY = 0;
+
+const keys = {};
+window.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if ((e.code === 'KeyE' || e.code === 'KeyU') && isPlaying && !gameOver) {
+    handleBranchAction();
+  }
+});
+window.addEventListener('keyup', e => {
+  keys[e.code] = false;
+});
+window.addEventListener('blur', () => {
+  for (const k in keys) keys[k] = false;
+  isDraggingMouse = false;
+});
+
+renderer.domElement.addEventListener('mousedown', e => {
+  if (!isPlaying || gameOver) return;
+  isDraggingMouse = true;
+  prevMouseX = e.clientX;
+  prevMouseY = e.clientY;
+});
+
+window.addEventListener('mouseup', () => {
+  isDraggingMouse = false;
+});
+
+window.addEventListener('mousemove', e => {
+  if (!isPlaying || gameOver || !isDraggingMouse) return;
+  const dx = e.clientX - prevMouseX;
+  const dy = e.clientY - prevMouseY;
+  prevMouseX = e.clientX;
+  prevMouseY = e.clientY;
+  yaw -= dx * 0.0045;
+  pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, pitch - dy * 0.0045));
+});
+
+function startGame() {
+  document.getElementById('start-screen').style.display = 'none';
+  document.getElementById('gameover-screen').style.display = 'none';
+  document.getElementById('zastoy-banner').style.display = 'none';
+  document.getElementById('branch-timer-box').style.display = 'none';
+
+  for (const k in keys) keys[k] = false;
+  isDraggingMouse = false;
+
+  ensureAudioCtx();
+  [widePutinAudio, zastoyAudio, deathAudio].forEach(a => {
+    try {
+      a.muted = true;
+      a.play().then(() => {
+        a.pause();
+        a.currentTime = 0;
+        a.muted = false;
+      }).catch(() => {
+        a.muted = false;
+      });
+    } catch (e) {}
+  });
+
+  stopWideSynth();
+
+  priceTags.forEach(t => scene.remove(t.mesh));
+  priceTags = [];
+  zastoyActive = false;
+
+  playerPos.set(0, 1.7, 0);
+  yaw = 0;
+  pitch = 0;
+  stamina = 100;
+  surviveTime = 0;
+  isOnBranch = false;
+  activeBranchTree = null;
+
+  putin.position.set(24, 0, -24);
+  putinState = 'patrol';
+  gameOver = false;
+  isPlaying = true;
+}
+
+document.getElementById('start-btn').addEventListener('click', startGame);
+document.getElementById('restart-btn').addEventListener('click', startGame);
+
+function endGame(reason) {
+  gameOver = true;
+  isPlaying = false;
+  for (const k in keys) keys[k] = false;
+  playDeathSound();
+  document.getElementById('go-reason').textContent = reason;
+  document.getElementById('gameover-screen').style.display = 'flex';
+}
+
+function handleBranchAction() {
+  if (isOnBranch) {
+    isOnBranch = false;
+    playerPos.y = 1.7;
+    document.getElementById('branch-timer-box').style.display = 'none';
+    return;
+  }
+
+  let bestTree = null;
+  let bestDist = 4.5;
+  for (const t of trees) {
+    if (!t.hasBranch) continue;
+    const d = Math.hypot(playerPos.x - t.x, playerPos.z - t.z);
+    if (d < bestDist) {
+      bestDist = d;
+      bestTree = t;
+    }
+  }
+
+  if (bestTree) {
+    isOnBranch = true;
+    activeBranchTree = bestTree;
+    branchTimer = 10.0;
+    playerPos.copy(bestTree.branchPos);
+    document.getElementById('branch-timer-box').style.display = 'block';
+
+    if (!zastoyActive && Math.random() < 0.20) {
+      triggerZastoy();
+    }
+  }
+}
+
+function triggerZastoy() {
+  zastoyActive = true;
+  tagSpawnTimer = 0;
+  document.getElementById('zastoy-banner').style.display = 'block';
+  playZastoyWordsOnly();
+}
+
+function spawnFallingPriceTag() {
+  const tex = createPriceTagTexture();
+  const geo = new THREE.BoxGeometry(3.4, 1.8, 0.25);
+  const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0x422006, emissiveIntensity: 0.35 });
+  const mesh = new THREE.Mesh(geo, mat);
+
+  const offsetX = (Math.random() - 0.5) * 26;
+  const offsetZ = (Math.random() - 0.5) * 26;
+  mesh.position.set(playerPos.x + offsetX, 34 + Math.random() * 10, playerPos.z + offsetZ);
+  mesh.rotation.y = Math.random() * Math.PI;
+  scene.add(mesh);
+
+  priceTags.push({
+    mesh,
+    fallSpeed: 13 + Math.random() * 7,
+    rotSpeed: (Math.random() - 0.5) * 2.5
+  });
+}
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// --- ГЛАВНЫЙ ЦИКЛ ---
+let lastTime = performance.now();
+
+function animate(now) {
+  requestAnimationFrame(animate);
+  const dt = Math.min((now - lastTime) / 1000, 0.05);
+  lastTime = now;
+
+  camera.position.copy(playerPos);
+  camera.rotation.order = 'YXZ';
+  camera.rotation.y = yaw;
+  camera.rotation.x = pitch;
+
+  if (!isPlaying || gameOver) {
+    renderer.render(scene, camera);
+    return;
+  }
+
+  surviveTime += dt;
+  const mins = String(Math.floor(surviveTime / 60)).padStart(2, '0');
+  const secs = String(Math.floor(surviveTime % 60)).padStart(2, '0');
+  document.getElementById('survive-time').textContent = `${mins}:${secs}`;
+
+  if (keys['ArrowLeft']) yaw += 2.2 * dt;
+  if (keys['ArrowRight']) yaw -= 2.2 * dt;
+
+  // --- СВОБОДНОЕ ПЕРЕМЕЩЕНИЕ ТОЛЬКО ПО НАЖАТИЮ WASD ---
+  if (!isOnBranch) {
+    const isMovingInput = !!(keys['KeyW'] || keys['KeyS'] || keys['KeyA'] || keys['KeyD']);
+    const isRunning = isMovingInput && (keys['ShiftLeft'] || keys['ShiftRight']) && stamina > 5;
+    const speed = isRunning ? 10.5 : 5.8;
+
+    if (isRunning) {
+      stamina = Math.max(0, stamina - 28 * dt);
+    } else {
+      stamina = Math.min(100, stamina + 18 * dt);
+    }
+
+    if (isMovingInput) {
+      const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+      const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+      const move = new THREE.Vector3();
+
+      if (keys['KeyW']) move.add(forward);
+      if (keys['KeyS']) move.sub(forward);
+      if (keys['KeyD']) move.add(right);
+      if (keys['KeyA']) move.sub(right);
+
+      if (move.lengthSq() > 0) {
+        move.normalize().multiplyScalar(speed * dt);
+        playerPos.add(move);
+      }
+    }
+
+    for (const t of trees) {
+      const dx = playerPos.x - t.x;
+      const dz = playerPos.z - t.z;
+      const d = Math.hypot(dx, dz);
+      const minD = t.radius + 0.45;
+      if (d < minD && d > 0.001) {
+        playerPos.x = t.x + (dx / d) * minD;
+        playerPos.z = t.z + (dz / d) * minD;
+      }
+    }
+    const distFromCenter = Math.hypot(playerPos.x, playerPos.z);
+    if (distFromCenter > FOREST_RADIUS) {
+      playerPos.x *= FOREST_RADIUS / distFromCenter;
+      playerPos.z *= FOREST_RADIUS / distFromCenter;
+    }
+  } else {
+    branchTimer -= dt;
+    document.getElementById('branch-sec').textContent = Math.max(0, branchTimer).toFixed(1);
+
+    if (branchTimer <= 0) {
+      isOnBranch = false;
+      playerPos.y = 1.7;
+      document.getElementById('branch-timer-box').style.display = 'none';
+      putinState = 'retreat';
+      const awayDir = putin.position.clone().sub(playerPos).setY(0).normalize();
+      if (awayDir.lengthSq() < 0.01) awayDir.set(1, 0, 0);
+      patrolTarget.copy(putin.position).add(awayDir.multiplyScalar(55));
+    }
+  }
+
+  document.getElementById('stamina-val').textContent = `${Math.round(stamina)}%`;
+
+  const promptEl = document.getElementById('prompt-msg');
+  if (isOnBranch) {
+    promptEl.innerHTML = 'Вы на высокой сосновой ветке! Ждите <b>10 сек.</b> или нажмите <b>E</b>, чтобы спрыгнуть';
+  } else {
+    let nearBranch = false;
+    for (const t of trees) {
+      if (t.hasBranch && Math.hypot(playerPos.x - t.x, playerPos.z - t.z) < 4.5) {
+        nearBranch = true;
+        break;
+      }
+    }
+    promptEl.innerHTML = nearBranch
+      ? '🌲 <b>Рядом сосновая ветка!</b> Нажмите <b>E</b>, чтобы забраться наверх!'
+      : 'Бегите от В.В. Путина! Ищите сосны с низкими ветками и жмите <b>E</b>';
+  }
+
+  // --- ИИ В.В. ПУТИНА И ЗВУК near.mp3 ПРИ ПРИБЛИЖЕНИИ ---
+  const distToPlayer = Math.hypot(putin.position.x - playerPos.x, putin.position.z - playerPos.z);
+  const dangerPct = Math.max(0, Math.min(100, (1 - (distToPlayer - 3) / 38) * 100));
+  document.getElementById('danger-bar').style.width = `${dangerPct}%`;
+
+  if (distToPlayer < 36 && !zastoyActive) {
+    const vol = Math.max(0.2, Math.min(1.0, 1 - (distToPlayer - 4) / 33));
+    if (!widePutinAudio._failed) {
+      widePutinAudio.volume = vol;
+      if (widePutinAudio.paused) {
+        widePutinAudio.play().catch(() => {
+          widePutinAudio._failed = true;
+          startWideSynth();
+          wideSynthVol = vol;
+        });
+      }
+    } else {
+      startWideSynth();
+      wideSynthVol = vol;
+    }
+  } else {
+    if (!widePutinAudio.paused) widePutinAudio.pause();
+    wideSynthVol = 0;
+  }
+
+  if (isOnBranch) {
+    putinState = 'patrol';
+    const circleAngle = now * 0.0012;
+    const targetX = activeBranchTree.x + Math.cos(circleAngle) * 5.5;
+    const targetZ = activeBranchTree.z + Math.sin(circleAngle) * 5.5;
+    movePutinTowards(new THREE.Vector3(targetX, 0, targetZ), 4.5, dt);
+  } else {
+    if (putinState === 'retreat') {
+      movePutinTowards(patrolTarget, 7.5, dt);
+      if (putin.position.distanceTo(patrolTarget) < 5) {
+        putinState = 'patrol';
+      }
+    } else if (distToPlayer < 32) {
+      putinState = 'chase';
+      movePutinTowards(playerPos, 7.4, dt);
+
+      if (distToPlayer < 1.85) {
+        endGame(`В.В. Путин догнал вас в лесу! Вы продержались ${mins}:${secs}.`);
+      }
+    } else {
+      putinState = 'patrol';
+      movePutinTowards(patrolTarget, 4.2, dt);
+      if (putin.position.distanceTo(patrolTarget) < 4) {
+        const a = Math.random() * Math.PI * 2;
+        const r = 15 + Math.random() * (FOREST_RADIUS - 20);
+        patrolTarget.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+      }
+    }
+  }
+
+  // --- РЕЖИМ «ЗАСТОЙ»: БЕСКОНЕЧНОЕ ПАДЕНИЕ ЦЕННИКОВ С НЕБА ---
+  if (zastoyActive) {
+    tagSpawnTimer -= dt;
+    if (tagSpawnTimer <= 0) {
+      spawnFallingPriceTag();
+      tagSpawnTimer = 0.28;
+    }
+
+    for (let i = priceTags.length - 1; i >= 0; i--) {
+      const tag = priceTags[i];
+      tag.mesh.position.y -= tag.fallSpeed * dt;
+      tag.mesh.rotation.y += tag.rotSpeed * dt;
+      tag.mesh.rotation.x = Math.sin(now * 0.005 + i) * 0.25;
+
+      const dx = Math.abs(tag.mesh.position.x - playerPos.x);
+      const dy = Math.abs(tag.mesh.position.y - playerPos.y);
+      const dz = Math.abs(tag.mesh.position.z - playerPos.z);
+
+      if (dx < 1.8 && dy < 1.6 && dz < 1.3) {
+        endGame(`На вас упал гигантский магазинный ценник во время ЗАСТОЯ! Вы продержались ${mins}:${secs}.`);
+        return;
+      }
+
+      if (tag.mesh.position.y < -1) {
+        scene.remove(tag.mesh);
+        priceTags.splice(i, 1);
+      }
+    }
+  }
+
+  renderer.render(scene, camera);
+}
+
+function movePutinTowards(target, speed, dt) {
+  const dir = new THREE.Vector3(target.x - putin.position.x, 0, target.z - putin.position.z);
+  if (dir.lengthSq() > 0.01) {
+    dir.normalize();
+    putin.position.add(dir.clone().multiplyScalar(speed * dt));
+    putin.rotation.y = Math.atan2(dir.x, dir.z);
+
+    walkAnim += dt * speed * 1.8;
+    leftLegGroup.rotation.x = Math.sin(walkAnim) * 0.55;
+    rightLegGroup.rotation.x = -Math.sin(walkAnim) * 0.55;
+    leftArmGroup.rotation.x = -Math.sin(walkAnim) * 0.45;
+    rightArmGroup.rotation.x = Math.sin(walkAnim) * 0.45;
+  }
+}
+
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>
